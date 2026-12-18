@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Mirror — Live Presentation Display RP 14</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter (Ultra-clean light/thin weights) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100;200;300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --accent: #FFFFFF;
+            --accent-muted: #888888;
+            --accent-glow: rgba(255, 255, 255, 0.15);
+            --bg-black: #000000;
+        }
+
+        /* Theme Variants */
+        [data-theme="white"] {
+            --accent: #FFFFFF;
+            --accent-muted: #888888;
+            --accent-glow: rgba(255, 255, 255, 0.18);
+        }
+        [data-theme="cyan"] {
+            --accent: #67E8F9;
+            --accent-muted: #38BDF8;
+            --accent-glow: rgba(103, 232, 249, 0.25);
+        }
+        [data-theme="amber"] {
+            --accent: #FCD34D;
+            --accent-muted: #D97706;
+            --accent-glow: rgba(252, 211, 77, 0.22);
+        }
+        [data-theme="mint"] {
+            --accent: #6EE7B7;
+            --accent-muted: #10B981;
+            --accent-glow: rgba(110, 231, 183, 0.22);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-black);
+            color: var(--accent);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+            user-select: none;
+        }
+
+        /* Smooth mirror text glow */
+        .mirror-text {
+            color: var(--accent);
+            text-shadow: 0 0 18px var(--accent-glow);
+            transition: color 0.4s ease, text-shadow 0.4s ease;
+        }
+
+        .mirror-muted {
+            color: var(--accent-muted);
+            transition: color 0.4s ease;
+        }
+
+        /* Fade animations for greetings & news */
+        .fade-transition {
+            transition: opacity 0.8s ease, transform 0.8s ease;
+        }
+        .fade-hidden {
+            opacity: 0;
+            transform: translateY(6px);
+        }
+
+        /* Mirrored webcam background */
+        #mirror-video {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            opacity: 0;
+            filter: grayscale(40%) contrast(1.1) brightness(0.42);
+            transition: opacity 0.8s ease;
+            z-index: 0;
+            pointer-events: none;
+        }
+        #mirror-video.active {
+            opacity: 1;
+        }
+
+        /* Subtle vignette over reflection so UI stays razor sharp */
+        #mirror-vignette {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at center, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.88) 85%, #000 100%);
+            z-index: 1;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.8s ease;
+        }
+        #mirror-vignette.active {
+            opacity: 1;
+        }
+
+        /* Global Brightness Dimmer Overlay */
+        #dimmer-overlay {
+            position: fixed;
+            inset: 0;
+            background: #000000;
+            opacity: 0;
+            z-index: 40;
+            pointer-events: none;
+            transition: opacity 0.15s linear;
+        }
+
+        /* Subtle pulsing indicator dot */
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.35; transform: scale(0.85); }
+        }
+        .pulse-dot {
+            animation: pulse-dot 2.4s infinite ease-in-out;
+        }
+
+        /* Custom sleek scrollbar for control panel & agenda */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Custom Range Slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255,255,255,0.15);
+            height: 4px;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--accent-glow);
+        }
+
+        /* Toggle Switch */
+        .toggle-switch {
+            position: relative;
+            width: 38px;
+            height: 20px;
+            background: rgba(255,255,255,0.15);
+            border-radius: 999px;
+            cursor: pointer;
+            transition: background 0.25s ease;
+        }
+        .toggle-switch.on {
+            background: var(--accent);
+        }
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #000000;
+            transition: transform 0.25s ease;
+        }
+        .toggle-switch.on::after {
+            transform: translateX(18px);
+        }
+    </style>
+</head>
+<body data-theme="white">
+
+    <!-- Optional Live Reflection Webcam Feed -->
+    <video id="mirror-video" autoplay playsinline muted></video>
+    <div id="mirror-vignette"></div>
+
+    <!-- Brightness Dimmer Overlay -->
+    <div id="dimmer-overlay"></div>
+
+    <!-- Main Mirror Grid Layout -->
+    <main class="relative z-10 w-full h-full flex flex-col justify-between p-6 sm:p-10 lg:p-14">
+
+        <!-- TOP ROW: Clock (Left) | Weather (Right) -->
+        <div class="flex flex-col sm:flex-row justify-between items-start gap-6">
+
+            <!-- 1. Top-Left: Live Digital Clock & Date -->
+            <section id="widget-clock" class="transition-opacity duration-500">
+                <div id="clock-date" class="text-sm sm:text-base lg:text-lg font-light tracking-widest uppercase mirror-muted mb-1">
+                    Friday, December 18, 2026
+                </div>
+                <div class="flex items-baseline gap-2 sm:gap-3">
+                    <span id="clock-time" class="text-6xl sm:text-7xl lg:text-8xl font-thin tracking-tight leading-none mirror-text">
+                        10:32
+                    </span>
+                    <div class="flex flex-col justify-between">
+                        <span id="clock-seconds" class="text-xl sm:text-2xl lg:text-3xl font-extralight mirror-muted leading-none">
+                            00
+                        </span>
+                        <span id="clock-ampm" class="text-xs sm:text-sm font-normal tracking-widest mirror-muted mt-1">
+                            AM
+                        </span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Top-Right: Weather Widget -->
+            <section id="widget-weather" class="sm:text-right w-full sm:w-auto transition-opacity duration-500">
+                <div class="flex sm:justify-end items-center gap-3 mb-1">
+                    <!-- Dynamic SVG Weather Icon -->
+                    <div id="weather-icon" class="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center mirror-text"></div>
+                    <div id="weather-temp" class="text-5xl sm:text-6xl lg:text-7xl font-thin tracking-tight leading-none mirror-text">
+                        31°
+                    </div>
+                </div>
+                <div class="flex sm:justify-end items-center gap-2 text-xs sm:text-sm tracking-wide mirror-muted mb-2">
+                    <span id="weather-city" class="font-normal mirror-text">Phnom Penh, KH</span>
+                    <span>•</span>
+                    <span id="weather-condition">Partly Cloudy</span>
+                </div>
+                <div class="flex sm:justify-end items-center gap-4 text-xs mirror-muted mb-4">
+                    <span id="weather-hilow">H: 34°  L: 24°</span>
+                    <span id="weather-humidity">Humidity: 62%</span>
+                    <span id="weather-wind">Wind: 11 km/h</span>
+                </div>
+                <!-- 3-Day Mini Forecast -->
+                <div id="weather-forecast" class="flex sm:justify-end gap-4 sm:gap-5 border-t border-white/10 pt-2.5 text-xs">
+                    <!-- Populated via JS -->
+                </div>
+            </section>
+        </div>
+
+        <!-- 3. CENTER: Subtle Greeting & Compliment (Generous negative space for reflection) -->
+        <section id="widget-greeting" class="my-auto text-center px-4 py-6 transition-opacity duration-500 pointer-events-none">
+            <h1 id="greeting-title" class="text-2xl sm:text-4xl lg:text-5xl font-extralight tracking-wide mirror-text fade-transition mb-2">
+                Good Morning
+            </h1>
+            <p id="greeting-sub" class="text-sm sm:text-lg lg:text-xl font-light tracking-wider mirror-muted fade-transition">
+                Have a great presentation!
+            </p>
+        </section>
+
+        <!-- BOTTOM ROW: Schedule/Agenda (Left) | News & System Status (Right) -->
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
+
+            <!-- 4. Bottom-Left: Upcoming Schedule / Agenda -->
+            <section id="widget-schedule" class="w-full md:max-w-sm transition-opacity duration-500">
+                <div class="flex items-center justify-between border-b border-white/15 pb-1.5 mb-3">
+                    <span class="text-xs font-medium uppercase tracking-[0.2em] mirror-muted">Today's Agenda</span>
+                    <button id="btn-quick-add" title="Add item" class="text-xs mirror-muted hover:text-white transition-colors px-2 py-0.5 rounded border border-white/15 hover:border-white/40 cursor-pointer">
+                        + Add
+                    </button>
+                </div>
+                <ul id="schedule-list" class="space-y-2.5 max-h-40 overflow-y-auto no-scrollbar text-sm">
+                    <!-- Populated via JS -->
+                </ul>
+            </section>
+
+            <!-- 5. Bottom-Right: News Ticker & System Status -->
+            <section id="widget-news" class="w-full md:max-w-md md:text-right transition-opacity duration-500">
+                <div class="mb-4">
+                    <div class="flex md:justify-end items-center gap-2 mb-1">
+                        <span id="news-source" class="text-[10px] uppercase tracking-[0.2em] mirror-muted">Tech Brief • 12m ago</span>
+                    </div>
+                    <p id="news-headline" class="text-sm sm:text-base font-light leading-snug mirror-text fade-transition">
+                        Next-generation OLED two-way glass displays cut standby power consumption by 40%.
+                    </p>
+                </div>
+                <!-- System Status Strip -->
+                <div class="flex md:justify-end items-center flex-wrap gap-4 border-t border-white/10 pt-2 text-[11px] tracking-wider uppercase mirror-muted">
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot"></span>
+                        Mirror Online
+                    </span>
+                    <span id="status-wifi">Wi-Fi: Strong</span>
+                    <span id="status-cpu">CPU: 14%</span>
+                    <span id="status-sensor">PIR: Active</span>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Subtle Corner Trigger Button for Presentation Control Bar -->
+    <button id="btn-open-controls" title="Presentation Controls (Press C)" class="fixed bottom-4 right-4 z-50 w-9 h-9 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white/40 hover:text-white transition-all opacity-35 hover:opacity-100 cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+        </svg>
+    </button>
+
+    <!-- 6. Presentation Control Bar / Panel (Hidden by default, toggle via button or 'C' key) -->
+    <aside id="control-panel" class="fixed top-0 right-0 h-full w-80 max-w-[90vw] bg-zinc-950/95 backdrop-blur-xl border-l border-white/10 z-50 transform translate-x-full transition-transform duration-300 flex flex-col justify-between p-6 overflow-y-auto no-scrollbar">
+        <div class="space-y-6">
+            <!-- Header -->
+            <div class="flex items-center justify-between border-b border-white/10 pb-3">
+                <div>
+                    <h2 class="text-sm font-medium tracking-widest uppercase text-white">Presentation Mode</h2>
+                    <p class="text-[11px] text-zinc-500">Press <kbd class="px-1 py-0.5 rounded bg-white/10 text-zinc-300">C</kbd> anytime to toggle</p>
+                </div>
+                <button id="btn-close-controls" class="text-zinc-400 hover:text-white p-1 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Fullscreen & Live Reflection Buttons -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <button id="btn-fullscreen" class="px-3 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/10 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                    </svg>
+                    Fullscreen
+                </button>
+                <button id="btn-camera" class="px-3 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/10 text-xs font-medium text-white flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                    </svg>
+                    Reflection
+                </button>
+            </div>
+            <p id="camera-status-msg" class="text-[11px] text-amber-400 hidden -mt-4"></p>
+
+            <!-- Clock & Weather Quick Settings -->
+            <div class="space-y-3 border-t border-white/10 pt-4">
+                <span class="text-[10px] uppercase tracking-[0.2em] text-zinc-500">Localization</span>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>24-Hour Clock</span>
+                    <div id="toggle-24h" class="toggle-switch"></div>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Temperature Unit</span>
+                    <button id="btn-unit-toggle" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer">
+                        °C / °F
+                    </button>
+                </div>
+                <div class="space-y-1">
+                    <label for="select-city" class="text-xs text-zinc-400">City</label>
+                    <select id="select-city" class="w-full bg-zinc-900 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
+                        <option value="phnom_penh">Phnom Penh, Cambodia</option>
+                        <option value="siem_reap">Siem Reap, Cambodia</option>
+                        <option value="tokyo">Tokyo, Japan</option>
+                        <option value="singapore">Singapore</option>
+                        <option value="london">London, UK</option>
+                        <option value="new_york">New York, USA</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Widget Visibility Toggles -->
+            <div class="space-y-3 border-t border-white/10 pt-4">
+                <span class="text-[10px] uppercase tracking-[0.2em] text-zinc-500">Visible Widgets</span>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Digital Clock</span>
+                    <div data-target="widget-clock" class="toggle-switch widget-toggle on"></div>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Weather Forecast</span>
+                    <div data-target="widget-weather" class="toggle-switch widget-toggle on"></div>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Greeting & Compliment</span>
+                    <div data-target="widget-greeting" class="toggle-switch widget-toggle on"></div>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Schedule / Agenda</span>
+                    <div data-target="widget-schedule" class="toggle-switch widget-toggle on"></div>
+                </div>
+                <div class="flex items-center justify-between text-xs text-zinc-200">
+                    <span>News & System Status</span>
+                    <div data-target="widget-news" class="toggle-switch widget-toggle on"></div>
+                </div>
+            </div>
+
+            <!-- Accent Theme Picker -->
+            <div class="space-y-2.5 border-t border-white/10 pt-4">
+                <span class="text-[10px] uppercase tracking-[0.2em] text-zinc-500">Mirror Accent</span>
+                <div class="grid grid-cols-4 gap-2">
+                    <button data-set-theme="white" class="theme-btn h-8 rounded-lg bg-white border-2 border-white cursor-pointer" title="Pure White"></button>
+                    <button data-set-theme="cyan" class="theme-btn h-8 rounded-lg bg-cyan-300 border-2 border-transparent cursor-pointer" title="Cyan Glow"></button>
+                    <button data-set-theme="amber" class="theme-btn h-8 rounded-lg bg-amber-300 border-2 border-transparent cursor-pointer" title="Warm Amber"></button>
+                    <button data-set-theme="mint" class="theme-btn h-8 rounded-lg bg-emerald-300 border-2 border-transparent cursor-pointer" title="Soft Mint"></button>
+                </div>
+            </div>
+
+            <!-- Brightness Slider -->
+            <div class="space-y-2 border-t border-white/10 pt-4">
+                <div class="flex justify-between text-xs text-zinc-300">
+                    <span>Glass Brightness</span>
+                    <span id="brightness-label">100%</span>
+                </div>
+                <input id="slider-brightness" type="range" min="25" max="100" value="100" class="w-full">
+            </div>
+        </div>
+
+        <div class="pt-4 mt-6 border-t border-white/10 text-[10px] text-zinc-600 text-center tracking-wider uppercase">
+            Smart Mirror OS • Presentation Build
+        </div>
+    </aside>
+
+    <!-- Custom Modal for Adding Agenda Item (No alert/prompt used) -->
+    <div id="agenda-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-zinc-950 border border-white/15 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+            <h3 class="text-base font-light text-white tracking-wide mb-4">Add Agenda Item</h3>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs text-zinc-400 mb-1">Time</label>
+                    <input id="input-agenda-time" type="text" placeholder="e.g. 14:30" class="w-full bg-zinc-900 border border-white/15 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-white/40">
+                </div>
+                <div>
+                    <label class="block text-xs text-zinc-400 mb-1">Event / Task</label>
+                    <input id="input-agenda-title" type="text" placeholder="e.g. Live Smart Mirror Demo" class="w-full bg-zinc-900 border border-white/15 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-white/40">
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 mt-5">
+                <button id="btn-cancel-agenda" class="px-4 py-2 rounded-lg text-xs text-zinc-400 hover:text-white cursor-pointer">Cancel</button>
+                <button id="btn-save-agenda" class="px-4 py-2 rounded-lg text-xs bg-white text-black font-medium hover:bg-zinc-200 cursor-pointer">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================================================
+           1. STATE & MOCK DATA
+           ========================================================================= */
+        const state = {
+            use24Hour: false,
+            unit: 'C', // 'C' or 'F'
+            cityKey: 'phnom_penh',
+            cameraActive: false,
+            stream: null
+        };
+
+        const weatherData = {
+            phnom_penh: {
+                name: 'Phnom Penh, KH',
+                tempC: 31, hiC: 34, loC: 24,
+                condition: 'Partly Cloudy',
+                icon: 'partly_cloudy',
+                humidity: '62%',
+                wind: '11 km/h',
+                forecast: [
+                    { day: 'Sat', icon: 'sunny', hiC: 35, loC: 25 },
+                    { day: 'Sun', icon: 'partly_cloudy', hiC: 33, loC: 24 },
+                    { day: 'Mon', icon: 'rain', hiC: 30, loC: 23 }
+                ]
+            },
+            siem_reap: {
+                name: 'Siem Reap, KH',
+                tempC: 30, hiC: 33, loC: 23,
+                condition: 'Mostly Sunny',
+                icon: 'sunny',
+                humidity: '58%',
+                wind: '9 km/h',
+                forecast: [
+                    { day: 'Sat', icon: 'sunny', hiC: 34, loC: 24 },
+                    { day: 'Sun', icon: 'sunny', hiC: 34, loC: 23 },
+                    { day: 'Mon', icon: 'partly_cloudy', hiC: 31, loC: 22 }
+                ]
+            },
+            tokyo: {
+                name: 'Tokyo, JP',
+                tempC: 11, hiC: 14, loC: 5,
+                condition: 'Clear Sky',
+                icon: 'sunny',
+                humidity: '42%',
+                wind: '14 km/h',
+                forecast: [
+                    { day: 'Sat', icon: 'partly_cloudy', hiC: 12, loC: 4 },
+                    { day: 'Sun', icon: 'rain', hiC: 10, loC: 6 },
+                    { day: 'Mon', icon: 'sunny', hiC: 13, loC: 5 }
+                ]
+            },
+            singapore: {
+                name: 'Singapore, SG',
+                tempC: 29, hiC: 31, loC: 26,
+                condition: 'Light Showers',
+                icon: 'rain',
+                humidity: '78%',
+                wind: '16 km/h',
+                forecast: [
+                    { day: 'Sat', icon: 'rain', hiC: 30, loC: 25 },
+                    { day: 'Sun', icon: 'partly_cloudy', hiC: 31, loC: 26 },
+                    { day: 'Mon', icon: 'partly_cloudy', hiC: 32, loC: 26 }
+                ]
+            },
+            london: {
+                name: 'London, UK',
+                tempC: 7, hiC: 9, loC: 3,
+                condition: 'Cloudy',
+                icon: 'cloudy',
+                humidity: '81%',
+                wind: '19 km/h',
+                forecast: [
+                    { day: 'Sat', icon: 'rain', hiC: 8, loC: 4 },
+                    { day: 'Sun', icon: 'cloudy', hiC: 7, loC: 2 },
+                    { day: 'Mon', icon: 'partly_cloudy', hiC: 9, loC: 3 }
+                ]
+            },
+            new_york: {
+                name: 'New York, US',
+                tempC: 4, hiC: 7, loC: -1,
+                condition: 'Crisp & Clear',
+                icon: 'sunny',
+                humidity: '48%',
+                wind: '18 km/h',
+                forecast: [
+                    { day: 'Sat', icon: 'partly_cloudy', hiC: 6, loC: 0 },
+                    { day: 'Sun', icon: 'cloudy', hiC: 5, loC: -1 },
+                    { day: 'Mon', icon: 'sunny', hiC: 8, loC: 1 }
+                ]
+            }
+        };
+
+        const svgIcons = {
+            sunny: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" class="w-full h-full"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>`,
+            partly_cloudy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" class="w-full h-full"><path d="M12 3v1.5M5.64 5.64l1.06 1.06M3 12h1.5m13.86-6.36l-1.06 1.06M9.5 11a3.5 3.5 0 0 1 6.7-1.2"/><path d="M7.5 19h9.5a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 7.7 13a3 3 0 0 0-.2 6Z"/></svg>`,
+            cloudy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" class="w-full h-full"><path d="M6.5 18.5h11a4 4 0 0 0 .6-7.95 5.5 5.5 0 0 0-10.7-1.15A3.5 3.5 0 0 0 6.5 18.5Z"/></svg>`,
+            rain: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" class="w-full h-full"><path d="M6.5 15.5h11a3.5 3.5 0 0 0 .4-6.98 5 5 0 0 0-9.7-1.1A3 3 0 0 0 6.5 15.5Z"/><path d="M9 18.5l-1 2.5m4-2.5l-1 2.5m4-2.5l-1 2.5" stroke-linecap="round"/></svg>`
+        };
+
+        const compliments = [
+            "Have a great presentation!",
+            "Looking sharp today!",
+            "Your ideas are ready to shine.",
+            "Stay calm, confident, and clear.",
+            "Today is a great day to inspire."
+        ];
+
+        let agendaItems = [
+            { time: "09:30", title: "Final slide & hardware check", done: true },
+            { time: "10:45", title: "Smart Mirror live showcase", done: false },
+            { time: "13:30", title: "Q&A and feedback session", done: false },
+            { time: "16:00", title: "Project roadmap review", done: false }
+        ];
+
+        const newsHeadlines = [
+            { source: "Tech Brief • 12m ago", text: "Next-generation OLED two-way glass displays cut standby power consumption by 40%." },
+            { source: "Design Weekly • 38m ago", text: "Minimalist ambient computing is replacing cluttered wall screens in modern homes." },
+            { source: "AI Daily • 1h ago", text: "Edge voice models now process smart mirror commands in under 150 milliseconds offline." },
+            { source: "World Tech • 2h ago", text: "Southeast Asian smart home adoption hits record growth led by energy-efficient IoT hubs." }
+        ];
+
+        /* =========================================================================
+           2. CLOCK ENGINE
+           ========================================================================= */
+        function updateClock() {
+            const now = new Date();
+            const dateOptions = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
+            document.getElementById('clock-date').textContent = now.toLocaleDateString('en-US', dateOptions);
+
+            let hours = now.getHours();
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            const ampmEl = document.getElementById('clock-ampm');
+
+            if (state.use24Hour) {
+                document.getElementById('clock-time').textContent = `${String(hours).padStart(2, '0')}:${minutes}`;
+                ampmEl.textContent = '24H';
+            } else {
+                const ampm = hours >= 12 ? 'PM' : 'AM';
+                hours = hours % 12 || 12;
+                document.getElementById('clock-time').textContent = `${hours}:${minutes}`;
+                ampmEl.textContent = ampm;
+            }
+            document.getElementById('clock-seconds').textContent = seconds;
+
+            // Update greeting title based on time of day
+            const h = now.getHours();
+            const greeting = h < 12 ? "Good Morning" : h < 18 ? "Good Afternoon" : "Good Evening";
+            document.getElementById('greeting-title').textContent = greeting;
+        }
+
+        /* =========================================================================
+           3. WEATHER ENGINE
+           ========================================================================= */
+        function formatTemp(c) {
+            if (state.unit === 'F') {
+                return `${Math.round((c * 9/5) + 32)}°`;
+            }
+            return `${c}°`;
+        }
+
+        function renderWeather() {
+            const data = weatherData[state.cityKey];
+            document.getElementById('weather-icon').innerHTML = svgIcons[data.icon];
+            document.getElementById('weather-temp').textContent = formatTemp(data.tempC);
+            document.getElementById('weather-city').textContent = data.name;
+            document.getElementById('weather-condition').textContent = data.condition;
+            document.getElementById('weather-hilow').textContent = `H: ${formatTemp(data.hiC)}  L: ${formatTemp(data.loC)}`;
+            document.getElementById('weather-humidity').textContent = `Humidity: ${data.humidity}`;
+            document.getElementById('weather-wind').textContent = `Wind: ${data.wind}`;
+
+            const forecastEl = document.getElementById('weather-forecast');
+            forecastEl.innerHTML = data.forecast.map(f => `
+                <div class="flex flex-col items-center gap-1 min-w-[44px]">
+                    <span class="uppercase tracking-wider text-[10px] mirror-muted">${f.day}</span>
+                    <div class="w-5 h-5 mirror-text">${svgIcons[f.icon]}</div>
+                    <span class="text-[11px] mirror-text">${formatTemp(f.hiC)} <span class="mirror-muted">${formatTemp(f.loC)}</span></span>
+                </div>
+            `).join('');
+        }
+
+        /* =========================================================================
+           4. GREETING & COMPLIMENT ROTATION
+           ========================================================================= */
+        let complimentIdx = 0;
+        function rotateCompliment() {
+            const sub = document.getElementById('greeting-sub');
+            sub.classList.add('fade-hidden');
+            setTimeout(() => {
+                complimentIdx = (complimentIdx + 1) % compliments.length;
+                sub.textContent = compliments[complimentIdx];
+                sub.classList.remove('fade-hidden');
+            }, 800);
+        }
+
+        /* =========================================================================
+           5. AGENDA / SCHEDULE WIDGET
+           ========================================================================= */
+        function renderSchedule() {
+            const list = document.getElementById('schedule-list');
+            list.innerHTML = agendaItems.map((item, idx) => `
+                <li class="flex items-center justify-between gap-3 group">
+                    <div class="flex items-center gap-3 cursor-pointer" onclick="toggleAgendaItem(${idx})">
+                        <span class="text-xs font-mono mirror-muted w-11 shrink-0">${item.time}</span>
+                        <span class="w-1.5 h-1.5 rounded-full ${item.done ? 'bg-white/20' : 'bg-white'} shrink-0"></span>
+                        <span class="${item.done ? 'line-through opacity-40' : 'mirror-text'} font-light transition-all">${item.title}</span>
+                    </div>
+                    <button onclick="removeAgendaItem(${idx})" class="opacity-0 group-hover:opacity-60 hover:!opacity-100 text-xs text-zinc-400 hover:text-red-400 transition cursor-pointer" title="Remove">×</button>
+                </li>
+            `).join('');
+        }
+
+        function toggleAgendaItem(idx) {
+            agendaItems[idx].done = !agendaItems[idx].done;
+            renderSchedule();
+        }
+
+        function removeAgendaItem(idx) {
+            agendaItems.splice(idx, 1);
+            renderSchedule();
+        }
+
+        /* =========================================================================
+           6. NEWS TICKER & MOCK SYSTEM STATUS
+           ========================================================================= */
+        let newsIdx = 0;
+        function rotateNews() {
+            const headline = document.getElementById('news-headline');
+            const source = document.getElementById('news-source');
+            headline.classList.add('fade-hidden');
+            setTimeout(() => {
+                newsIdx = (newsIdx + 1) % newsHeadlines.length;
+                headline.textContent = newsHeadlines[newsIdx].text;
+                source.textContent = newsHeadlines[newsIdx].source;
+                headline.classList.remove('fade-hidden');
+            }, 800);
+        }
+
+        function updateMockStatus() {
+            const cpu = Math.floor(Math.random() * 14) + 9;
+            document.getElementById('status-cpu').textContent = `CPU: ${cpu}%`;
+        }
+
+        /* =========================================================================
+           7. PRESENTATION CONTROLS, FULLSCREEN & LIVE REFLECTION (WEBCAM)
+           ========================================================================= */
+        const controlPanel = document.getElementById('control-panel');
+        let panelOpen = false;
+
+        function togglePanel() {
+            panelOpen = !panelOpen;
+            controlPanel.classList.toggle('translate-x-full', !panelOpen);
+        }
+
+        document.getElementById('btn-open-controls').addEventListener('click', togglePanel);
+        document.getElementById('btn-close-controls').addEventListener('click', togglePanel);
+
+        // Keyboard shortcut 'C' to toggle controls
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+            if (e.key.toLowerCase() === 'c') {
+                togglePanel();
+            }
+        });
+
+        // Fullscreen Toggle
+        document.getElementById('btn-fullscreen').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        });
+
+        // Live Reflection Mode (Mirrored Webcam)
+        const videoEl = document.getElementById('mirror-video');
+        const vignetteEl = document.getElementById('mirror-vignette');
+        const camStatusMsg = document.getElementById('camera-status-msg');
+        const btnCamera = document.getElementById('btn-camera');
+
+        btnCamera.addEventListener('click', async () => {
+            camStatusMsg.classList.add('hidden');
+            if (!state.cameraActive) {
+                try {
+                    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                        throw new Error('Camera API not available in this browser context.');
+                    }
+                    state.stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    videoEl.srcObject = state.stream;
+                    videoEl.classList.add('active');
+                    vignetteEl.classList.add('active');
+                    state.cameraActive = true;
+                    btnCamera.classList.add('bg-white', 'text-black');
+                    btnCamera.classList.remove('bg-white/10', 'text-white');
+                } catch (err) {
+                    camStatusMsg.textContent = "Camera unavailable or permission denied. Running pure-black mirror mode.";
+                    camStatusMsg.classList.remove('hidden');
+                }
+            } else {
+                if (state.stream) {
+                    state.stream.getTracks().forEach(t => t.stop());
+                    state.stream = null;
+                }
+                videoEl.classList.remove('active');
+                vignetteEl.classList.remove('active');
+                state.cameraActive = false;
+                btnCamera.classList.remove('bg-white', 'text-black');
+                btnCamera.classList.add('bg-white/10', 'text-white');
+            }
+        });
+
+        // 24h Toggle
+        document.getElementById('toggle-24h').addEventListener('click', (e) => {
+            state.use24Hour = !state.use24Hour;
+            e.currentTarget.classList.toggle('on', state.use24Hour);
+            updateClock();
+        });
+
+        // Temp Unit Toggle
+        document.getElementById('btn-unit-toggle').addEventListener('click', () => {
+            state.unit = state.unit === 'C' ? 'F' : 'C';
+            renderWeather();
+        });
+
+        // City Select
+        document.getElementById('select-city').addEventListener('change', (e) => {
+            state.cityKey = e.target.value;
+            renderWeather();
+        });
+
+        // Widget Visibility Toggles
+        document.querySelectorAll('.widget-toggle').forEach(toggle => {
+            toggle.addEventListener('click', () => {
+                toggle.classList.toggle('on');
+                const target = document.getElementById(toggle.dataset.target);
+                if (target) {
+                    const isVisible = toggle.classList.contains('on');
+                    target.style.opacity = isVisible ? '1' : '0';
+                    target.style.pointerEvents = isVisible ? 'auto' : 'none';
+                }
+            });
+        });
+
+        // Theme Accent Switcher
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const theme = btn.dataset.setTheme;
+                document.body.setAttribute('data-theme', theme);
+                document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('border-white'));
+                btn.classList.add('border-white');
+            });
+        });
+
+        // Brightness Dimmer Slider
+        const dimmer = document.getElementById('dimmer-overlay');
+        const brightLabel = document.getElementById('brightness-label');
+        document.getElementById('slider-brightness').addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            brightLabel.textContent = `${val}%`;
+            dimmer.style.opacity = ((100 - val) / 100).toFixed(2);
+        });
+
+        // Agenda Modal Events
+        const modal = document.getElementById('agenda-modal');
+        document.getElementById('btn-quick-add').addEventListener('click', () => {
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('input-agenda-time').focus();
+        });
+        document.getElementById('btn-cancel-agenda').addEventListener('click', () => {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        });
+        document.getElementById('btn-save-agenda').addEventListener('click', () => {
+            const time = document.getElementById('input-agenda-time').value.trim() || '12:00';
+            const title = document.getElementById('input-agenda-title').value.trim();
+            if (title) {
+                agendaItems.push({ time, title, done: false });
+                renderSchedule();
+            }
+            document.getElementById('input-agenda-time').value = '';
+            document.getElementById('input-agenda-title').value = '';
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        });
+
+        /* =========================================================================
+           8. INITIALIZE DASHBOARD
+           ========================================================================= */
+        window.onload = function() {
+            updateClock();
+            renderWeather();
+            renderSchedule();
+            setInterval(updateClock, 1000);
+            setInterval(rotateCompliment, 9000);
+            setInterval(rotateNews, 8000);
+            setInterval(updateMockStatus, 5000);
+        };
+    </script>
+</body>
+</html>
